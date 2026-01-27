@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Search, Music2, Sparkles, Disc3, Radio, Headphones, Loader2 } from 'lucide-react';
+import { Search, Music2, Sparkles, Disc3, Radio, Headphones, Loader2, LogIn, History } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { useAuth } from '@/contexts/AuthContext';
+import { UserMenu } from './UserMenu';
+import type { SearchHistoryItem } from '@/lib/database';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -13,6 +16,8 @@ const BG_IMAGE = "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?c
 interface SearchViewProps {
   onSearch: (query: string) => void;
   isLoading: boolean;
+  onAuthClick?: () => void;
+  searchHistory?: SearchHistoryItem[];
 }
 
 const suggestedSearches = [
@@ -21,8 +26,9 @@ const suggestedSearches = [
   { icon: Headphones, text: 'Blinding Lights - The Weeknd' },
 ];
 
-export const SearchView: React.FC<SearchViewProps> = ({ onSearch, isLoading }) => {
+export const SearchView: React.FC<SearchViewProps> = ({ onSearch, isLoading, onAuthClick, searchHistory = [] }) => {
   const [query, setQuery] = useState('');
+  const { user, loading: authLoading } = useAuth();
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,6 +78,27 @@ export const SearchView: React.FC<SearchViewProps> = ({ onSearch, isLoading }) =
           }}
           className="absolute bottom-1/4 right-1/4 w-80 h-80 bg-blue-600/20 rounded-full blur-[100px]"
         />
+      </div>
+
+      {/* Auth Header */}
+      <div className="fixed top-0 right-0 z-50 p-4">
+        {!authLoading && (
+          user ? (
+            <UserMenu />
+          ) : (
+            <button
+              onClick={onAuthClick}
+              className={cn(
+                "flex items-center gap-2 px-4 py-2 rounded-full",
+                "bg-neutral-800/80 hover:bg-neutral-700/80 border border-neutral-700/50",
+                "text-neutral-300 hover:text-white transition-all duration-200"
+              )}
+            >
+              <LogIn className="w-4 h-4" />
+              <span className="text-sm font-medium">Sign In</span>
+            </button>
+          )
+        )}
       </div>
 
       {/* Main Content */}
@@ -191,6 +218,39 @@ export const SearchView: React.FC<SearchViewProps> = ({ onSearch, isLoading }) =
             ))}
           </div>
         </motion.div>
+
+        {/* Recent Searches (when logged in) */}
+        {user && searchHistory.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.8, delay: 0.6, ease: "easeOut" }}
+            className="w-full max-w-2xl mt-8"
+          >
+            <p className="text-sm text-neutral-500 uppercase tracking-wider font-medium mb-4 text-center flex items-center justify-center gap-2">
+              <History className="w-4 h-4" />
+              Recent Searches
+            </p>
+
+            <div className="flex flex-wrap gap-2 justify-center">
+              {searchHistory.slice(0, 5).map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => handleSuggestionClick(item.query)}
+                  disabled={isLoading}
+                  className={cn(
+                    "px-4 py-2 rounded-full",
+                    "bg-neutral-800/50 hover:bg-neutral-800 border border-neutral-700/50 hover:border-purple-500/50",
+                    "text-sm text-neutral-300 hover:text-white transition-all duration-300",
+                    "disabled:opacity-50 disabled:cursor-not-allowed"
+                  )}
+                >
+                  {item.title ? `${item.title} - ${item.artist}` : item.query}
+                </button>
+              ))}
+            </div>
+          </motion.div>
+        )}
 
         {/* Features Pills */}
         <motion.div

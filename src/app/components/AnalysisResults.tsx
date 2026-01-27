@@ -29,6 +29,8 @@ const BG_IMAGE = "https://images.unsplash.com/photo-1585436016231-8291116b42a6?c
 interface AnalysisResultsProps {
   song: SongData;
   onBack: () => void;
+  onToggleFavorite?: () => void;
+  isFavorited?: boolean;
 }
 
 type TabType = 'overview' | 'lyrics' | 'audio' | 'themes';
@@ -39,7 +41,7 @@ const Card = ({ children, className }: { children: React.ReactNode; className?: 
   </div>
 );
 
-export const AnalysisResults: React.FC<AnalysisResultsProps> = ({ song, onBack }) => {
+export const AnalysisResults: React.FC<AnalysisResultsProps> = ({ song, onBack, onToggleFavorite, isFavorited = false }) => {
   const [activeTab, setActiveTab] = useState<TabType>('overview');
   const [chatInput, setChatInput] = useState('');
 
@@ -77,8 +79,21 @@ export const AnalysisResults: React.FC<AnalysisResultsProps> = ({ song, onBack }
               </button>
 
               <div className="flex items-center gap-3">
-                <button className="w-10 h-10 rounded-full bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center transition-colors">
-                  <Heart className="w-5 h-5 text-neutral-400" />
+                <button
+                  onClick={onToggleFavorite}
+                  className={cn(
+                    "w-10 h-10 rounded-full flex items-center justify-center transition-colors",
+                    isFavorited
+                      ? "bg-pink-500/20 hover:bg-pink-500/30"
+                      : "bg-neutral-800 hover:bg-neutral-700"
+                  )}
+                >
+                  <Heart
+                    className={cn(
+                      "w-5 h-5 transition-colors",
+                      isFavorited ? "text-pink-500 fill-pink-500" : "text-neutral-400"
+                    )}
+                  />
                 </button>
                 <button className="w-10 h-10 rounded-full bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center transition-colors">
                   <Share2 className="w-5 h-5 text-neutral-400" />

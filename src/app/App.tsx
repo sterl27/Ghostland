@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import { SearchView } from '@/app/components/SearchView';
 import { AnalysisResults } from '@/app/components/AnalysisResults';
+import { AuthModal } from '@/app/components/AuthModal';
+import { analyzeSong, isServiceConfigured } from '@/lib/songAnalysis';
+import { useFavorites, useSearchHistory } from '@/lib/database';
+import { useAuth } from '@/contexts/AuthContext';
+import { Toaster, toast } from 'sonner';
 
 export interface SongData {
   title: string;
@@ -19,9 +24,11 @@ export interface SongData {
   analysis: string;
   artistInsight: string;
   themes: string[];
+  spotifyId?: string;
+  albumArt?: string;
 }
 
-// Demo song data
+// Demo song data (used as fallback when API is not configured)
 const DEMO_SONGS: Record<string, SongData> = {
   'sad sad city': {
     title: 'SAD SAD CITY',
@@ -79,39 +86,82 @@ const DEMO_SONGS: Record<string, SongData> = {
   }
 };
 
+// Check for demo song match (for suggested searches)
+function findDemoSong(query: string): SongData | null {
+  const normalizedQuery = query.toLowerCase().trim();
+  for (const [key, song] of Object.entries(DEMO_SONGS)) {
+    if (normalizedQuery.includes(key) ||
+        normalizedQuery.includes(song.artist.toLowerCase()) ||
+        key.includes(normalizedQuery)) {
+      return song;
+    }
+  }
+  return null;
+}
+
 function App() {
   const [view, setView] = useState<'search' | 'results'>('search');
   const [songData, setSongData] = useState<SongData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
 
-  const handleSearch = (query: string) => {
+  const { user } = useAuth();
+  const { favorites, isFavorited, toggleFavorite } = useFavorites();
+  const { history: searchHistory, addToHistory } = useSearchHistory();
+
+  const handleSearch = async (query: string) => {
     setIsLoading(true);
 
-    // Simulate API call with timeout
-    setTimeout(() => {
-      const normalizedQuery = query.toLowerCase().trim();
+    // First check if it's a demo song (for quick response on suggested searches)
+    const demoSong = findDemoSong(query);
 
-      // Try to find a matching song
-      let foundSong: SongData | null = null;
-
-      for (const [key, song] of Object.entries(DEMO_SONGS)) {
-        if (normalizedQuery.includes(key) ||
-            normalizedQuery.includes(song.artist.toLowerCase()) ||
-            key.includes(normalizedQuery)) {
-          foundSong = song;
-          break;
-        }
+    // If API is not configured, use demo songs only
+    if (!isServiceConfigured()) {
+      if (demoSong) {
+        setSongData(demoSong);
+        setView('results');
+      } else {
+        toast.error('Service not configured. Try one of the suggested songs!');
       }
-
-      // Default to Sad Sad City if no match
-      if (!foundSong) {
-        foundSong = DEMO_SONGS['sad sad city'];
-      }
-
-      setSongData(foundSong);
       setIsLoading(false);
+      return;
+    }
+
+    // Use the real API
+    const result = await analyzeSong(query);
+
+    if (result.success) {
+      setSongData(result.data);
       setView('results');
-    }, 1500);
+      // Add to search history if logged in
+      if (user) {
+        addToHistory({
+          query,
+          spotifyId: result.data.spotifyId,
+          title: result.data.title,
+          artist: result.data.artist,
+        });
+      }
+    } else {
+      // If API fails and we have a matching demo song, use that
+      if (demoSong) {
+        setSongData(demoSong);
+        setView('results');
+        toast.info('Using cached data for this song');
+        // Add to search history if logged in
+        if (user) {
+          addToHistory({
+            query,
+            title: demoSong.title,
+            artist: demoSong.artist,
+          });
+        }
+      } else {
+        toast.error(result.error);
+      }
+    }
+
+    setIsLoading(false);
   };
 
   const handleBack = () => {
@@ -119,12 +169,61 @@ function App() {
     setSongData(null);
   };
 
+  const handleToggleFavorite = async () => {
+    if (!songData) return;
+    if (!user) {
+      setShowAuthModal(true);
+      toast.info('Sign in to save favorites');
+      return;
+    }
+
+    const result = await toggleFavorite({
+      spotifyId: songData.spotifyId || `${songData.title}-${songData.artist}`,
+      title: songData.title,
+      artist: songData.artist,
+      genre: songData.genre,
+      youtubeId: songData.youtubeId,
+    });
+
+    if (result.error) {
+      toast.error('Failed to update favorites');
+    } else {
+      toast.success(isFavorited(songData.spotifyId || `${songData.title}-${songData.artist}`)
+        ? 'Removed from favorites'
+        : 'Added to favorites'
+      );
+    }
+  };
+
   return (
     <>
+      <Toaster
+        position="top-center"
+        toastOptions={{
+          style: {
+            background: '#1a1a1a',
+            color: '#fff',
+            border: '1px solid #333',
+          },
+        }}
+      />
+      <AuthModal isOpen={showAuthModal} onClose={() => setShowAuthModal(false)} />
       {view === 'search' ? (
-        <SearchView onSearch={handleSearch} isLoading={isLoading} />
+        <SearchView
+          onSearch={handleSearch}
+          isLoading={isLoading}
+          onAuthClick={() => setShowAuthModal(true)}
+          searchHistory={searchHistory}
+        />
       ) : (
-        songData && <AnalysisResults song={songData} onBack={handleBack} />
+        songData && (
+          <AnalysisResults
+            song={songData}
+            onBack={handleBack}
+            onToggleFavorite={handleToggleFavorite}
+            isFavorited={isFavorited(songData.spotifyId || `${songData.title}-${songData.artist}`)}
+          />
+        )
       )}
     </>
   );
